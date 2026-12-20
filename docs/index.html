@@ -883,14 +883,15 @@
           const gaps = (cur.length - 1) * GAP;
           if (sumAr * targetH + gaps >= maxW) {
             const h = Math.max(130, Math.min(targetH * 1.38, (maxW - gaps) / sumAr));
-            rows.push({ items: cur, h });
+            rows.push({ items: cur, h, full: true });
             cur = []; sumAr = 0;
           }
         }
         if (cur.length) {
           const gaps = (cur.length - 1) * GAP;
-          const h = (sumAr * targetH + gaps) > maxW ? (maxW - gaps) / sumAr : targetH;
-          rows.push({ items: cur, h });
+          const overflows = (sumAr * targetH + gaps) > maxW;
+          const h = overflows ? (maxW - gaps) / sumAr : targetH;
+          rows.push({ items: cur, h, full: overflows });
         }
         return rows;
       }
@@ -921,10 +922,11 @@
             ${r.items.map(({ f, ar }) => {
               const w = Math.floor(ar * r.h);
               const h = Math.round(r.h);
+              const sizeStyle = r.full ? `flex:${ar.toFixed(3)} 1 0;height:${h}px` : `width:${w}px;height:${h}px`;
               const pinned = App.isPinned(f.id);
               const samePaperCount = paperCounts[f.shortName] || 1;
               return `
-                <div class="cl-tile ${pinned ? "pinned" : ""}" style="width:${w}px;height:${h}px" data-zoom="${App.esc(f.id)}">
+                <div class="cl-tile ${pinned ? "pinned" : ""}" style="${sizeStyle}" data-zoom="${App.esc(f.id)}">
                   <img src="${App.esc(App.imgThumb(f))}" alt="${App.esc(f.title)}" loading="lazy" />
                   <div class="cl-top-actions">
                     ${samePaperCount > 1 ? `<button type="button" class="cl-act-pill" data-same-paper="${App.esc(f.shortName)}" title="仅看《${App.esc(f.shortName)}》的全部 ${samePaperCount} 张图">同篇 (${samePaperCount})</button>` : ""}
@@ -1071,8 +1073,19 @@
         }
       });
 
-      let rt;
-      window.addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(render, 120); });
+      let rafId = null;
+      function scheduleRender() {
+        if (rafId) cancelAnimationFrame(rafId);
+        rafId = requestAnimationFrame(() => { rafId = null; render(); });
+      }
+      if (typeof ResizeObserver !== "undefined") {
+        let lastW = 0;
+        new ResizeObserver((entries) => {
+          const w = Math.round(entries[0]?.contentRect?.width || 0);
+          if (w && Math.abs(w - lastW) > 6) { lastW = w; scheduleRender(); }
+        }).observe(document.getElementById("rows-root"));
+      }
+      window.addEventListener("resize", scheduleRender);
       App.onPinsChange(render);
 
       populateStaticControls();
